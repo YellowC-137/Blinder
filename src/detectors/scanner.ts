@@ -191,23 +191,27 @@ async function processMatch(
   if (pattern.postFilter && !pattern.postFilter(matchValue)) return;
 
   const envVarName = getEnvVarName(pattern, varName, match[2], usedEnvNames, matchValue);
-  const isTest = isTestKey(lineText, filePath, matchValue);
+  // Repo-relative: dirs above the repo (e.g. ~/test/app) must not downgrade findings.
+  const relFile = path.relative(repoPath, filePath);
+  const isTest = isTestKey(lineText, relFile, matchValue);
 
   results.push({
-    file: path.relative(repoPath, filePath),
+    file: relFile,
     line: lineNumber,
     match: matchValue,
     fullMatch: match[0],
     patternName: pattern.name,
     envVarName,
     severity: isTest ? 'LOW' as Severity : pattern.severity,
-    isFixable: pattern.isFixable !== false,
+    // .xcconfig is detection-only (same policy as keyClassifier): its build
+    // settings may never reach Info.plist, where the bridge injects values.
+    isFixable: pattern.isFixable !== false && ext !== '.xcconfig',
     isTestKey: isTest,
     isSensitiveFile: false as const,
     isComment,
     isMultiline: pattern.multiline || match[0].includes('\n'),
     content: lineText.trim(),
-    isLikelyExample: isFalsePositive(lineText, filePath)
+    isLikelyExample: isFalsePositive(lineText, relFile)
   } as CodeSecretMatch);
 }
 

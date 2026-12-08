@@ -9,6 +9,8 @@ import { scanProject } from '../detectors/scanner.js';
 import { detectProjectType } from '../utils/detector.js';
 import { performMasking, prepareMaskDir } from '../services/maskingService.js';
 import { mapPathFor } from '../utils/mapPath.js';
+import { generateGitignore } from './gitignore.js';
+import { platforms as allPlatforms } from '../platforms/index.js';
 import { t } from '../utils/i18n.js';
 import type { MaskOptions, ScannerOptions } from '../platforms/types.js';
 
@@ -56,14 +58,16 @@ export async function maskFiles(repoPath: string, options: MaskCommandOptions = 
   const absoluteTarget: string = targetPath ? path.resolve(repoPath, targetPath) : repoPath;
   if (!fs.existsSync(absoluteTarget)) {
     logger.error(t('mask_path_not_found', { path: absoluteTarget }));
+    process.exitCode = 1;
     return;
   }
 
   const project = await detectProjectType(repoPath);
   const projectName: string = path.basename(repoPath);
   const defaultMaskOutput: string = `maskedProject_${projectName}`;
-  const maskDir: string = path.join(repoPath, options.maskOutput || defaultMaskOutput);
-  const maskOutputDirName: string = options.maskOutput || defaultMaskOutput;
+  // resolve, not join: an absolute -o/maskOutput must not land under the repo.
+  const maskDir: string = path.resolve(repoPath, options.maskOutput || defaultMaskOutput);
+  const maskDirRel: string = path.relative(repoPath, maskDir);
 
   // Fail before the (potentially long) scan when the output dir is blocked;
   // check-only so nothing is deleted before the user confirms below.
@@ -88,9 +92,10 @@ export async function maskFiles(repoPath: string, options: MaskCommandOptions = 
   const excludePaths: string[] = [
     'node_modules/**',
     '.git/**',
-    `${maskOutputDirName}/**`,
+    // Never copy a previous masked copy into the new one (only matters inside the repo).
+    ...(maskDirRel.startsWith('..') || path.isAbsolute(maskDirRel) ? [] : [`${maskDirRel.split(path.sep).join('/')}/**`]),
     'blinder_reports/**',
-    '.env',
+    '**/.env',
     '.env.example',
     // A masked copy is meant to be safe to share. Environment-file variants
     // are credentials by convention, so exclude all of them, not only a
@@ -115,6 +120,8 @@ export async function maskFiles(repoPath: string, options: MaskCommandOptions = 
     // 1. 키, 인증서 및 보안 파일
     '**/id_rsa', '**/id_rsa.pub', '**/*.ppk', '**/known_hosts',
     '**/*.pem', '**/*.cer', '**/*.crt', '**/*.certSigningRequest',
+    // Key material is opaque to pattern scanning — never copy it.
+    '**/*.key', '**/*.p8', '**/*.provisionprofile',
     '**/.aws/credentials', '**/gcp-sa-key.json', '**/*.ovpn',
     // 2. 메모리 덤프 및 런타임 로그
     '**/*.hprof', '**/*.dump', '**/core.*',
@@ -166,6 +173,10 @@ export async function maskFiles(repoPath: string, options: MaskCommandOptions = 
     // 12. DB 데이터 덤프 추가
     '**/*.sql', '**/*.sql.gz', '**/dump.sql',
     '**/*.bson', '**/*.mdb', '**/*.accdb', '**/*.dbf',
+    // Every file any platform classifies as sensitive (google-services.json,
+    // firebase-adminsdk-*.json, keystore.properties, …) — all platforms, not
+    // just detected ones: a shared copy must never carry them.
+    ...allPlatforms.flatMap(p => (p.sensitiveFiles || []).map(sf => sf.glob)),
     ...(options.ignore || []),
     ...userIgnoreList
   ];
@@ -181,7 +192,9 @@ export async function maskFiles(repoPath: string, options: MaskCommandOptions = 
     cwd: repoPath,
     ignore: excludePaths,
     dot: true,
-    absolute: false
+    absolute: false,
+    // Don't descend into symlinked dirs — they can point outside the repo.
+    followSymbolicLinks: false
   });
 
   const scanOptions: ScannerOptions = {
@@ -198,6 +211,10 @@ export async function maskFiles(repoPath: string, options: MaskCommandOptions = 
     logger.info(t('mask_dryrun_summary', { files: String(allFiles.length), secrets: String(secretCount), dir: maskDir }));
     return;
   }
+
+  // The map written below holds every original secret — make sure
+  // .blinder_maps/ is gitignored even when mask runs before blind/scan.
+  await generateGitignore(repoPath, project.platforms);
 
   logger.info(t('mask_into', { dir: maskDir }));
   await performMasking(repoPath, allFiles, results, maskDir, options);

@@ -17,7 +17,7 @@ require_dir() {
   local dir="$1"
   if [ ! -d "$dir" ]; then
     color_yellow "[SKIP] sample-app 누락: $dir"
-    color_yellow "       README.md 참고하여 샘플 프로젝트 추가 필요"
+    color_yellow "       CONTRIBUTING.md 'Tests' 절 참고하여 샘플 프로젝트 추가 필요"
     exit 0
   fi
 }

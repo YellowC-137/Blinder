@@ -35,10 +35,16 @@ export function isTestKey(line: string, filePath: string, matchValue: string): b
   return /\btest\b/.test(lowerPath) || /\btest\b/.test(lowerLine) || /\btest\b/.test(lowerMatch);
 }
 
+// C/ObjC/Swift 전처리 지시문. common 등의 `#` 코멘트 규칙이 모든 파일에
+// 적용되므로 `#define K @"secret"` 이 코멘트로 오판되지 않게 제외한다.
+// `#` 바로 뒤에 붙은 경우만 — YAML/Ruby 의 `# if ...` 코멘트는 그대로 코멘트.
+const PREPROCESSOR_DIRECTIVE = /^\s*#(define|include|import|if|ifdef|ifndef|elif|else|endif|undef|pragma|error|warning|line)\b/;
+
 /**
  * 라인이 단일행 코멘트인지 — 플랫폼별 commentRegex 사용.
  */
 export function isCommentLine(line: string, platforms: Platform[]): boolean {
+  if (PREPROCESSOR_DIRECTIVE.test(line)) return false;
   return platforms.some(p => p.commentRegex && p.commentRegex.test(line));
 }
 
@@ -58,6 +64,11 @@ function shannonEntropy(s: string): number {
   return entropy;
 }
 
+/** Blinder 가 직접 넣은 토큰 — 재스캔 시 시크릿으로 다시 잡으면 안 된다. */
+export function isBlinderToken(value: string): boolean {
+  return /^__BLINDER_[A-Za-z0-9_]+__$/.test(value.trim());
+}
+
 /**
  * 흔한 더미/플레이스홀더 문자열 (대소문자 무시).
  */
@@ -72,6 +83,8 @@ function isPlaceholderValue(value: string): boolean {
     'test', 'foo', 'bar', 'foobar', 'none', 'null', 'undefined', 'dummy'
   ]);
   if (literals.has(v)) return true;
+  // Blinder's own tokens (__BLINDER_X__ mask tags, __BLINDER_ENV_X__ plist values)
+  if (isBlinderToken(value)) return true;
   if (/^x{4,}$/i.test(v)) return true;
   if (/^\*{4,}$/.test(v)) return true;
   if (/^[._\-]{3,}$/.test(v)) return true;

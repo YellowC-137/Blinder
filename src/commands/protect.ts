@@ -3,7 +3,7 @@ import path from 'path';
 import chalk from 'chalk';
 import logger from '../utils/logger.js';
 import inquirer from 'inquirer';
-import { applyAutoFixes, prepareEnvContent } from '../services/protectionService.js';
+import { applyAutoFixes, prepareEnvContent, findPlatformForExtension } from '../services/protectionService.js';
 import { t } from '../utils/i18n.js';
 import type { ProtectionOptions } from '../platforms/types.js';
 import type { ScanResult, CodeSecretMatch, Migration } from '../types/index.js';
@@ -42,13 +42,23 @@ export async function protectSecrets(repoPath: string, scanResults: ScanResult[]
     logger.warn(t('commented_protect_warn', { count: commentedSecrets.length }));
     commentedSecrets.forEach((r: CodeSecretMatch) => {
       logger.info(`  - ${r.file}:${r.line}  ${r.patternName}`);
-      logger.info(`      ${r.content}`);
+      logger.info(`      ${r.content.split(r.match).join(logger.maskSecret(r.match))}`);
     });
     logger.info(t('commented_protect_hint'));
   }
 
+  // The .env key must be the name the rewritten code reads — some platforms
+  // prefix it (React: VITE_/REACT_APP_/NEXT_PUBLIC_). Same platform choice as
+  // applyAutoFixes, so the accessor and the .env entry always agree.
+  const platforms = options.platforms || [];
+  const withPlatformName = (r: CodeSecretMatch): CodeSecretMatch => {
+    const p = platforms.length > 0 ? findPlatformForExtension(platforms, path.extname(r.file)) : undefined;
+    if (!p?.envVarNameFor || !r.envVarName) return r;
+    return { ...r, envVarName: p.envVarNameFor(r.envVarName, { repoPath, relPath: r.file, absPath: path.join(repoPath, r.file) }) };
+  };
+
   // Group results
-  const fixableSecrets = liveSecrets.filter((r: CodeSecretMatch) => r.isFixable !== false);
+  const fixableSecrets = liveSecrets.filter((r: CodeSecretMatch) => r.isFixable !== false).map(withPlatformName);
   const prodReady = fixableSecrets.filter((r: CodeSecretMatch) => !r.isTestKey);
   const testKeys = fixableSecrets.filter((r: CodeSecretMatch) => r.isTestKey);
 
@@ -131,15 +141,29 @@ export async function protectSecrets(repoPath: string, scanResults: ScanResult[]
     }
     
     if (fixMode === 'auto') {
+      // Earlier runs' migrations must survive: overwriting them makes rollback
+      // forget those rewrites and then delete the .env that holds their values.
+      // Read before touching sources so a corrupt file aborts cleanly.
+      const metadataPath: string = path.join(repoPath, '.blinder_protect.json');
+      let previousMigrations: Migration[] = [];
+      if (fs.existsSync(metadataPath)) {
+        try {
+          const prev = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+          if (!Array.isArray(prev?.migrations)) throw new Error('missing "migrations" array');
+          previousMigrations = prev.migrations;
+        } catch (err) {
+          throw new Error(t('protect_metadata_unreadable', { msg: (err as Error).message }));
+        }
+      }
+
       logger.info(options.dryRun ? t('protect_plan_autofix') : t('protect_apply_autofix'));
       const migrations: Migration[] = await applyAutoFixes(repoPath, allSelectedSecrets, options);
-      
+
       if (!options.dryRun && migrations.length > 0) {
-        const metadataPath: string = path.join(repoPath, '.blinder_protect.json');
         const metadata = {
           version: '1.0',
           createdAt: new Date().toISOString(),
-          migrations: migrations
+          migrations: [...previousMigrations, ...migrations]
         };
         fs.writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
         logger.success(t('protect_metadata_saved'));

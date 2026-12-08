@@ -56,7 +56,7 @@ coverage/
 .npm/
 `,
 
-  getAutoFixReplacement: (match: string, envVarName: string, _ext: string): string => {
-    return `(process.env.${envVarName} || "${match}")`;
+  getAutoFixReplacement: (_match: string, envVarName: string, _ext: string): string => {
+    return `(process.env.${envVarName} || "")`;
   }
 });

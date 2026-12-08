@@ -14,8 +14,8 @@ body:
     id: blinder_version
     attributes:
       label: Blinder 버전
-      description: "`node bin/blinder.js --version` 출력"
-      placeholder: "1.0.0"
+      description: "`blinder --version` 출력 (소스에서 실행 중이면 커밋 SHA)"
+      placeholder: "1.3.0"
     validations:
       required: true
 
@@ -66,8 +66,10 @@ body:
         - restore
         - bridge
         - rollback
+        - hook install / blinder-hook
         - gitignore
         - add_platform
+        - set_language
         - 기타
     validations:
       required: true

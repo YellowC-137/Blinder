@@ -21,6 +21,8 @@ else
 fi
 
 PLIST_PATH="\${BUILT_PRODUCTS_DIR}/\${INFOPLIST_PATH}"
+# XML form so migrated-value tokens below can be replaced textually.
+plutil -convert xml1 "\$PLIST_PATH" 2>/dev/null || true
 
 echo "🛡️ Blinder: Loading .env from \$ENV_FILE"
 while read -r line || [[ -n "\$line" ]]; do
@@ -41,6 +43,12 @@ while read -r line || [[ -n "\$line" ]]; do
         if [ -n "\$key" ]; then
             /usr/libexec/PlistBuddy -c "Set :\$key \\"\$esc_value\\"" "\$PLIST_PATH" 2>/dev/null || \\
             /usr/libexec/PlistBuddy -c "Add :\$key string \\"\$esc_value\\"" "\$PLIST_PATH"
+
+            # Blinder-migrated plist/xcconfig values hold __BLINDER_ENV_<key>__
+            # (Xcode would expand \$(KEY) to empty before this script runs).
+            xml_value=\$(printf '%s' "\$value" | sed -e 's/&/\\&amp;/g' -e 's/</\\&lt;/g' -e 's/>/\\&gt;/g')
+            sed_value=\$(printf '%s' "\$xml_value" | sed -e 's/[\\\\|&]/\\\\&/g')
+            sed -i '' "s|__BLINDER_ENV_\${key}__|\${sed_value}|g" "\$PLIST_PATH"
         fi
     fi
 done < "\$ENV_FILE"

@@ -55,20 +55,24 @@ Blinder 가 **방어하지 않는 것**:
 
 | 경로 | 위험 |
 |------|------|
-| `src/utils/iosBridge.js` | Run Script Phase 생성 / PlistBuddy 인자 처리 — 인젝션 주의 |
-| `src/utils/regexGuard.js` | 사용자 정의 정규식 ReDoS 차단 — 우회되면 DoS |
-| `src/detectors/scanner.js` | 파일 시스템 트리 순회 — symlink loop / 권한 오류 처리 |
-| `src/services/restoreService.js` | mask → 원본 복원 — 잘못된 매핑 시 시크릿 누출 |
-| `src/services/protectionService.js` | 소스코드 in-place 수정 — 백업 / rollback 메타 신뢰성 |
+| `src/utils/iosBridge.ts` | Run Script Phase 생성 / PlistBuddy·sed 인자 처리 — 인젝션 주의 |
+| `src/utils/androidBridge.ts` | Gradle 스크립트 생성 — `.env` 값의 Java 리터럴 이스케이프 |
+| `src/utils/regexGuard.ts` | 사용자 정의 정규식 ReDoS 차단 — 우회되면 DoS |
+| `src/detectors/scanner.ts` | 파일 시스템 트리 순회 — symlink loop / 권한 오류 처리 |
+| `src/commands/mask.ts`, `src/services/maskingService.ts` | AI 공유용 사본 — 제외 목록·심볼릭 링크 누락 시 시크릿이 사본에 원문 복사 |
+| `src/commands/restore.ts`, `src/services/restoreService.ts` | mask → 원본 복원 — 잘못된 매핑/경로 시 시크릿 누출·원본 덮어쓰기 |
+| `src/services/hookExec.ts` | Claude Code Read/Edit/Write 중계 — 경로 비교 우회 시 원문 노출 (Grep/Bash는 범위 밖) |
+| `src/services/protectionService.ts` | 소스코드 in-place 수정 — rollback 메타(`.blinder_protect.json`) 신뢰성 |
 
 ## 의존성 정책
 
-- `npm audit --production` 결과 high/critical 0 유지
+- `npm audit --omit=dev` 결과 high/critical 0 유지
 - Dependabot 주간 업데이트 (`.github/dependabot.yml`) — patch/minor 도 PR 리뷰 후 머지
-- `tree-sitter-wasms`, `web-tree-sitter` 처럼 native binding 의존성은 그룹화 업데이트
+- `tree-sitter-wasms`, `web-tree-sitter` 처럼 WASM 의존성은 그룹화 업데이트. `web-tree-sitter`는 0.25.x 고정 (0.26은 번들 문법 로드 실패)
 
 ## 보안 관련 최근 변경
 
 자세한 이력은 [CHANGELOG.md](./CHANGELOG.md) 참고.
 
+- 2026-12: mask 사본 유출 차단(하위 `.env`·키 파일·심볼릭 링크), hook `updatedInput` 전체 필드 유지 및 경로 우회 차단, auto-fix 접근자에서 원본 시크릿 fallback 제거, `--dry-run` 시 평문 리포트 미생성
 - 2026-04-30: PlistBuddy 인자 escape, customPatterns ReDoS 가드, .blinderSettings 스키마 검증

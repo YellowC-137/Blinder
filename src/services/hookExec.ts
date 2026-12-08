@@ -82,11 +82,11 @@ export function handleHookInput(input: PreToolUseInput, repoRootOverride?: strin
 
   const absPath = path.resolve(repoRoot, filePath);
   const relPath = path.relative(repoRoot, absPath);
-  if (relPath.startsWith('..') || path.isAbsolute(relPath)) return null; // outside project
+  if (relPath === '..' || relPath.startsWith(`..${path.sep}`) || path.isAbsolute(relPath)) return null; // outside project
   if (relPath.split(path.sep)[0] === SHADOW_DIR) return null; // shadow itself
 
   try {
-    if (tool === 'Read') return handleRead(repoRoot, relPath, absPath, map, mapFile);
+    if (tool === 'Read') return handleRead(input, repoRoot, relPath, absPath, map, mapFile);
     return handleEditWrite(tool, input, relPath, map, mapFile);
   } catch (err) {
     // An unexpected throw here would otherwise bubble up to blinder-hook,
@@ -95,17 +95,40 @@ export function handleHookInput(input: PreToolUseInput, repoRootOverride?: strin
   }
 }
 
+/** .env / .env.* (not .env.example) or anything under .blinder_maps/ — repo-relative. */
+function isSecretStore(rel: string): boolean {
+  const base = path.basename(rel);
+  if (rel.split(/[\\/]/)[0] === '.blinder_maps') return true;
+  return base === '.env' || (base.startsWith('.env.') && base !== '.env.example');
+}
+
 function handleRead(
+  input: PreToolUseInput,
   repoRoot: string,
   relPath: string,
   absPath: string,
   map: MaskingMap,
   mapFile: string
 ): HookDecision | null {
-  const mapped = Object.values(map.mappings ?? {}).some(m => m.files?.includes(relPath));
-  if (!mapped) return null;
   // Deleted since install: nothing to leak — let the tool report it naturally.
   if (!fs.existsSync(absPath)) return null;
+  // Match the map by the real file too: a different-case path (case-insensitive
+  // FS) or a symlink must not reach a mapped file unmasked.
+  const fold = (p: string): string =>
+    process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p;
+  const candidates = new Set([fold(relPath)]);
+  let realRel = relPath;
+  try {
+    realRel = path.relative(fs.realpathSync.native(repoRoot), fs.realpathSync.native(absPath));
+    candidates.add(fold(realRel));
+  } catch { /* unresolvable — lexical path only */ }
+  // settings.json denies Read(.env*) / Read(.blinder_maps/**) by path; a
+  // symlink to them slips past that rule — deny by the resolved target too.
+  if (isSecretStore(fold(realRel))) {
+    return deny(`Blinder: ${relPath} resolves to a secret store (${realRel}).`);
+  }
+  const mapped = Object.values(map.mappings ?? {}).some(m => m.files?.some(f => candidates.has(fold(f))));
+  if (!mapped) return null;
 
   try {
     const shadowAbs = ensureShadow(repoRoot, relPath, absPath, map, fs.statSync(mapFile).mtimeMs);
@@ -113,8 +136,8 @@ function handleRead(
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'allow',
-        // updatedInput merges into tool_input — only override the path.
-        updatedInput: { file_path: shadowAbs }
+        // updatedInput REPLACES tool_input — carry offset/limit etc. along.
+        updatedInput: { ...input.tool_input, file_path: shadowAbs }
       }
     };
   } catch (err) {
@@ -164,8 +187,10 @@ function handleEditWrite(
   if (mapChanged) {
     try {
       // Atomic replace: a concurrent blinder-hook must never see a torn map.
-      fs.writeFileSync(`${mapFile}.tmp`, JSON.stringify(map, null, 2));
-      fs.renameSync(`${mapFile}.tmp`, mapFile);
+      // Per-process temp name: concurrent hooks must not share one .tmp file.
+      const tmp = `${mapFile}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(map, null, 2));
+      fs.renameSync(tmp, mapFile);
     } catch (err) {
       // Without the registration a later Read would serve the secret raw.
       return deny(`Blinder could not update its hook map: ${(err as Error).message}`);
@@ -176,7 +201,8 @@ function handleEditWrite(
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'allow',
-      updatedInput
+      // updatedInput REPLACES tool_input — keep file_path and other fields.
+      updatedInput: { ...toolInput, ...updatedInput }
     }
   };
 }

@@ -82,8 +82,8 @@ hs_err_pid*.log
 out/
 `,
 
-  getAutoFixReplacement: (match: string, envVarName: string, ext: string): string => {
+  getAutoFixReplacement: (_match: string, envVarName: string, ext: string): string => {
     if (ext === '.properties' || ext === '.xml') return `\${${envVarName}}`;
-    return javaEnvAccessor(envVarName, match);
+    return javaEnvAccessor(envVarName);
   }
 });

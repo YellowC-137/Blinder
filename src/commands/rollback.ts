@@ -89,7 +89,8 @@ export async function rollbackSecrets(repoPath: string, options: RollbackOptions
         logger.success(t('rollback_deleted', { label: f.label }));
       }
 
-      if (cleanGitignore(repoPath)) {
+      // .env survives a partial rollback — its gitignore entry must too.
+      if (!keepForRetry && cleanGitignore(repoPath)) {
         logger.success(t('rollback_gitignore'));
       }
     }

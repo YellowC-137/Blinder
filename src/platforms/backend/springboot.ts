@@ -110,12 +110,12 @@ out/
 bin/
 `,
 
-  getAutoFixReplacement: (match: string, envVarName: string, ext: string): string => {
+  getAutoFixReplacement: (_match: string, envVarName: string, ext: string): string => {
     if (ext === '.kt') {
-        return `(if (System.getenv("${envVarName}").isNullOrEmpty()) "${match}" else System.getenv("${envVarName}"))`;
+        return `(System.getenv("${envVarName}") ?: "")`;
     }
     if (ext === '.properties' || ext === '.yml' || ext === '.yaml' || ext === '.xml') return `\${${envVarName}}`;
-    return javaEnvAccessor(envVarName, match);
+    return javaEnvAccessor(envVarName);
   },
 
   /**

@@ -14,20 +14,24 @@ import type { ScanResult, SecretPattern } from '../types/index.js';
  * most-specific pattern.
  *
  * Specificity = position in `allPatterns` (lower index = more specific, by
- * convention of patterns.js ordering). Structured-file and sensitive-file
- * findings have no entry in allPatterns; they are always kept (line=0 for
- * sensitive files makes them unlikely to collide anyway).
+ * convention of patterns.js ordering). Structured-file findings rank above
+ * every pattern. Sensitive-file findings are always kept as-is.
  */
 export function dedupeResults(results: ScanResult[], allPatterns: SecretPattern[]): ScanResult[] {
   const patternRank = new Map<string, number>();
   allPatterns.forEach((p, i) => patternRank.set(p.name, i));
-  const rankOf = (r: ScanResult): number => patternRank.has(r.patternName) ? patternRank.get(r.patternName)! : Infinity;
+  // Structured-parser findings (Info.plist / manifest / .properties keys) win
+  // over a regex hit on the same value: their name comes from the key and
+  // their isFixable is keyClassifier-gated — the regex duplicate would bypass it.
+  const isStructured = (r: ScanResult): boolean => r.patternName.startsWith('Structured ');
+  const rankOf = (r: ScanResult): number =>
+    isStructured(r) ? -1 : patternRank.has(r.patternName) ? patternRank.get(r.patternName)! : Infinity;
 
   const candidates: ScanResult[] = [];
   const standalone: ScanResult[] = [];
 
   for (const r of results) {
-    if (r.isSensitiveFile || !patternRank.has(r.patternName)) {
+    if (r.isSensitiveFile || (!patternRank.has(r.patternName) && !isStructured(r))) {
       standalone.push(r);
     } else {
       candidates.push(r);

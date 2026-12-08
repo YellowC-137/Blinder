@@ -12,7 +12,7 @@ import { parsePlist, isInfoPlist } from './parsers/plistParser.js';
 import { parseProperties } from './parsers/propertiesParser.js';
 import { parseManifestMetaData, isAndroidManifest } from './parsers/manifestParser.js';
 import { classifyKey } from '../protectors/keyClassifier.js';
-import { sanitizeEnvName, dedupeEnvName } from './scannerHelpers.js';
+import { sanitizeEnvName, dedupeEnvName, isBlinderToken } from './scannerHelpers.js';
 import type { CodeSecretMatch } from '../types/index.js';
 import type { ParsedEntry } from './parsers/types.js';
 import type { ClassifyKeyInput } from '../protectors/types.js';
@@ -73,8 +73,8 @@ export function scanStructuredFile(
   for (const { key, value, line } of entries) {
     if (!value || typeof value !== 'string') continue;
     if (value.length < 8) continue;
-    // 빌드시스템 변수 보간 표기는 스캔 제외
-    if (/^\$[\(\{]|\$\{|@\{|<inherit/.test(value)) continue;
+    // 빌드시스템 변수 보간 표기 / Blinder 자체 토큰(__BLINDER_ENV_X__)은 스캔 제외
+    if (/^\$[\(\{]|\$\{|@\{|<inherit/.test(value) || isBlinderToken(value)) continue;
     if (/^[\d.\-+\s]+$/.test(value)) continue;
     if (/^(true|false|yes|no|null|none)$/i.test(value.trim())) continue;
     const looksSecret = /^[A-Za-z0-9_\-./+=:]{8,}$/.test(value) && (

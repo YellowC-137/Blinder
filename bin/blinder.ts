@@ -34,7 +34,7 @@ interface GlobalOptions {
 /** Options for the scan sub-command */
 interface ScanCommandOptions {
   output?: string;
-  includeExamples: boolean;
+  excludeExamples: boolean;
   scanComments: boolean;
   ci: boolean;
 }
@@ -119,24 +119,27 @@ async function report(
   options: { output?: string; ci?: boolean },
   project: ProjectDetection | null = null
 ): Promise<boolean> {
-  const reportDir = path.join(repoPath, 'blinder_reports');
-  if (!fs.existsSync(reportDir)) {
-    fs.mkdirSync(reportDir, { recursive: true });
+  // --dry-run must not touch disk: the report holds plaintext secret values.
+  if (!program.opts<GlobalOptions>().dryRun) {
+    const reportDir = path.join(repoPath, 'blinder_reports');
+    if (!fs.existsSync(reportDir)) {
+      fs.mkdirSync(reportDir, { recursive: true });
+    }
+
+    // Ensure .gitignore is updated with platform templates
+    if (!project) {
+      project = applyPlatformFilter(await detectProjectType(repoPath), program.opts<GlobalOptions>().platform);
+    }
+    await generateGitignore(repoPath, project.platforms);
+
+    const projectName = path.basename(repoPath).toLowerCase().replace(/[^a-z0-9]/g, '_') || 'project';
+    const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
+    const reportFilename = `scan_result_${projectName}_${timestamp}.json`;
+    const reportPath = path.join(reportDir, reportFilename);
+
+    fs.writeFileSync(reportPath, JSON.stringify(results, null, 2));
+    logger.success(t('report_generated', { file: reportFilename }));
   }
-
-  // Ensure .gitignore is updated with platform templates
-  if (!project) {
-    project = applyPlatformFilter(await detectProjectType(repoPath), program.opts<GlobalOptions>().platform);
-  }
-  await generateGitignore(repoPath, project.platforms);
-
-  const projectName = path.basename(repoPath).toLowerCase().replace(/[^a-z0-9]/g, '_') || 'project';
-  const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
-  const reportFilename = `scan_result_${projectName}_${timestamp}.json`;
-  const reportPath = path.join(reportDir, reportFilename);
-
-  fs.writeFileSync(reportPath, JSON.stringify(results, null, 2));
-  logger.success(t('report_generated', { file: reportFilename }));
 
   if (results.length === 0) {
     logger.success(t('no_secrets'));
@@ -178,7 +181,7 @@ async function report(
     commentedMatches.forEach(res => {
       logger.warn(`  [COMMENT] ${res.file}:${res.line} - ${res.patternName}`);
       logger.info(`     Match: ${logger.maskSecret(res.match)}`);
-      logger.info(`     Line:  ${res.content}`);
+      logger.info(`     Line:  ${res.content.split(res.match).join(logger.maskSecret(res.match))}`);
     });
     logger.info(t('commented_recommend_delete'));
   }
@@ -266,7 +269,8 @@ program
   .command('scan')
   .description(t('scan_desc'))
   .option('-o, --output <file>', 'Save scan results to a JSON file')
-  .option('--include-examples', 'Include matches found in test/example files', false)
+  .option('--exclude-examples', 'Exclude test/example-looking matches from the report and --ci gating', false)
+  .option('--include-examples', 'Include test/example-looking matches (default; kept for compatibility)', true)
   .option('--scan-comments', 'Also scan secrets inside commented-out code', false)
   .option('--ci', 'Fail with exit code 1 if secrets are found', false)
   .action((options: ScanCommandOptions) => handleAction(async () => {
@@ -285,13 +289,21 @@ program
     spinner.succeed(`${t('detected_platforms')} ${platformNames || 'None (Generic Scan)'}`);
 
     const scanSpinner = ora(t('scanning_secrets')).start();
-    const results = await scanProject(repoPath, project.platforms, {
-      includeExamples: options.includeExamples,
+    const allResults = await scanProject(repoPath, project.platforms, {
       customPatterns: config.customPatterns,
       ignore: config.ignorePaths,
       scanComments: options.scanComments
     });
-    scanSpinner.succeed(t('scan_complete', { count: results.length }));
+    scanSpinner.succeed(t('scan_complete', { count: allResults.length }));
+
+    // Everything is reported by default (a "test"/"example" heuristic must not
+    // hide a real key from --ci). --exclude-examples opts out; never silently.
+    const results = options.excludeExamples
+      ? allResults.filter(r => !(r.isTestKey || r.isLikelyExample))
+      : allResults;
+    if (results.length < allResults.length) {
+      logger.info(t('scan_examples_hidden', { count: allResults.length - results.length }));
+    }
 
     await report(results, repoPath, options, project);
   }));
@@ -349,8 +361,10 @@ program
     }
 
     const hasSecrets = await report(results, repoPath, {}, project);
+    // Nothing migrated → nothing to wire: don't touch build files (bridge stays available on its own).
+    if (!hasSecrets) return;
 
-    if (hasSecrets) {
+    {
       logger.info(`\n${t('tips')}`);
       logger.divider();
       logger.warn(t('caution_build_modify'));
@@ -438,6 +452,7 @@ program
         });
       } else {
         logger.info(t('user_skipped'));
+        return;
       }
     }
     
@@ -501,6 +516,8 @@ program
       ...config,
       ...globalOptions,
       ...options,
+      // maskFiles reads `ignore`; .blinderSettings names it `ignorePaths`.
+      ignore: config.ignorePaths,
       // Commander returns undefined when -o/--output is omitted; preserve
       // the configured maskOutput in that case.
       maskOutput: options.output ?? config.maskOutput
@@ -515,9 +532,11 @@ program
   .action((options: RestoreCommandOptions) => handleAction(async () => {
     const globalOptions = program.opts<GlobalOptions>();
     const repoPath = path.resolve(globalOptions.path);
-    await restoreFromMasked(repoPath, { 
-      ...options, 
-      maskOutput: options.output,
+    const config = loadConfig(repoPath);
+    await restoreFromMasked(repoPath, {
+      ...options,
+      // Same default as mask: -o, else .blinderSettings maskOutput, else auto-detect.
+      maskOutput: options.output ?? config.maskOutput,
       yes: globalOptions.yes,
       dryRun: globalOptions.dryRun 
     });

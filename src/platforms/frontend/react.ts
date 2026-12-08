@@ -53,23 +53,25 @@ function isNextjsClientSideFile(relPath: string, absPath: string): boolean {
   return false;
 }
 
-function pickAccessor(buildTool: ReactBuildTool | null, envVarName: string, isClientSide: boolean = false, match: string = ''): string {
-  switch (buildTool) {
-    case 'cra':
-      // CRA exposes only REACT_APP_* env vars to the bundle
-      return `(process.env.REACT_APP_${envVarName} || "${match}")`;
-    case 'vite':
-      return `(import.meta.env.VITE_${envVarName} || "${match}")`;
-    case 'nextjs':
-      // Client-side files need NEXT_PUBLIC_ prefix to reach the browser
-      // bundle. Server-side files (App Router default, pages/api/*, lib/*)
-      // can use bare process.env.X.
-      return isClientSide
-        ? `(process.env.NEXT_PUBLIC_${envVarName} || "${match}")`
-        : `(process.env.${envVarName} || "${match}")`;
-    default:
-      return `(process.env.${envVarName} || "${match}")`;
-  }
+// Bundlers expose only prefixed vars to client code: CRA → REACT_APP_*,
+// Vite → VITE_*, Next.js client files → NEXT_PUBLIC_* (server files: none).
+function envPrefix(buildTool: ReactBuildTool | null, isClientSide: boolean): string {
+  if (buildTool === 'cra') return 'REACT_APP_';
+  if (buildTool === 'vite') return 'VITE_';
+  if (buildTool === 'nextjs' && isClientSide) return 'NEXT_PUBLIC_';
+  return '';
+}
+
+function withPrefix(envVarName: string, prefix: string): string {
+  return envVarName.startsWith(prefix) ? envVarName : prefix + envVarName;
+}
+
+// `|| ""` keeps the expression a string without leaving the secret in source.
+// The .env key gets the same prefix via envVarNameFor, so both sides agree.
+function pickAccessor(buildTool: ReactBuildTool | null, envVarName: string, isClientSide: boolean = false): string {
+  const name = withPrefix(envVarName, envPrefix(buildTool, isClientSide));
+  const root = buildTool === 'vite' ? 'import.meta.env' : 'process.env';
+  return `(${root}.${name} || "")`;
 }
 
 export default definePlatform({
@@ -169,9 +171,16 @@ out/
       : false;
   },
 
-  getAutoFixReplacement: (match: string, envVarName: string, _ext: string): string => {
+  getAutoFixReplacement: (_match: string, envVarName: string, _ext: string): string => {
     const state = activeRepoPath ? getState(activeRepoPath) : { buildTool: 'cra' as ReactBuildTool, clientSide: false };
-    return pickAccessor(state.buildTool || 'cra', envVarName, state.clientSide, match);
+    return pickAccessor(state.buildTool || 'cra', envVarName, state.clientSide);
+  },
+
+  // Same build-tool / client-side decision as preFix + pickAccessor.
+  envVarNameFor: (envVarName: string, { repoPath, relPath, absPath }): string => {
+    const buildTool = detectReactBuildTool(readPackageJson(repoPath)) || 'cra';
+    const clientSide = buildTool === 'nextjs' && isNextjsClientSideFile(relPath, absPath);
+    return withPrefix(envVarName, envPrefix(buildTool, clientSide));
   }
 });
 

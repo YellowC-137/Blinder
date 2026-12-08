@@ -122,11 +122,12 @@ vendor/bundle/
     const literal = findEnclosingRubyLiteral(lineContent, matchIdx, matchIdx + match.length);
     if (!literal) return { handled: false };
 
-    // String concat chains require interpolated form to keep the result
-    // string-typed; standalone literals can use bare ENV[...].
+    // String concat chains use the interpolated form (always a String);
+    // standalone literals use ENV.fetch with "" so an unset var isn't nil —
+    // same contract as getAutoFixReplacement (no secret fallback).
     const accessor = isPartOfMultilineConcat(lineContent, prevLine)
       ? `"#{ENV['${envVarName}']}"`
-      : `ENV["${envVarName}"]`;
+      : `ENV.fetch("${envVarName}", "")`;
 
     const replacedText = lineContent.substring(literal.start, literal.end);
     const newLine = lineContent.substring(0, literal.start) + accessor + lineContent.substring(literal.end);
@@ -139,7 +140,7 @@ vendor/bundle/
     };
   },
 
-  getAutoFixReplacement: (match: string, envVarName: string, _ext: string): string => {
-    return `(ENV["${envVarName}"] || "${match}")`;
+  getAutoFixReplacement: (_match: string, envVarName: string, _ext: string): string => {
+    return `ENV.fetch("${envVarName}", "")`;
   }
 });

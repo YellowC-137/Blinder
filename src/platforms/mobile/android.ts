@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import { setupAndroidBridge } from '../../utils/androidBridge.js';
+import fg from 'fast-glob';
+import { setupAndroidBridge, ANDROID_APP_GRADLE_GLOBS, ANDROID_GRADLE_IGNORE } from '../../utils/androidBridge.js';
+const { glob } = fg;
 import { definePlatform } from '../definePlatform.js';
 
 export default definePlatform({
@@ -91,12 +93,10 @@ captures/
 google-services.json
 `,
 
-  getAutoFixReplacement: (match: string, envVarName: string, ext: string): string => {
-    if (ext === '.kt') {
-        return `(if (BuildConfig.${envVarName}.isNullOrEmpty()) "${match}" else BuildConfig.${envVarName})`;
-    }
-    if (ext === '.java') {
-        return `(BuildConfig.${envVarName} == null || BuildConfig.${envVarName}.isEmpty() ? "${match}" : BuildConfig.${envVarName})`;
+  getAutoFixReplacement: (_match: string, envVarName: string, ext: string): string => {
+    // BuildConfig String fields are non-null; no secret fallback in source.
+    if (ext === '.kt' || ext === '.java') {
+        return `BuildConfig.${envVarName}`;
     }
     if (ext === '.gradle') {
         return `System.getenv('${envVarName}') ?: ""`;
@@ -116,13 +116,9 @@ google-services.json
   },
 
   teardownBridge: async (repoPath: string): Promise<void> => {
-    // Logic to remove Gradle bridge
-    const gradleFiles = [
-        path.join(repoPath, 'app/build.gradle'),
-        path.join(repoPath, 'app/build.gradle.kts'),
-        path.join(repoPath, 'android/app/build.gradle'),
-        path.join(repoPath, 'android/app/build.gradle.kts')
-    ];
+    // Same file set setupAndroidBridge injected into (multi-module / nested apps).
+    const gradleFiles = (await glob(ANDROID_APP_GRADLE_GLOBS, { cwd: repoPath, ignore: ANDROID_GRADLE_IGNORE }))
+        .map(rel => path.join(repoPath, rel));
 
     for (const absPath of gradleFiles) {
         if (fs.existsSync(absPath)) {
@@ -135,7 +131,7 @@ google-services.json
             if (startIndex !== -1 && endIndex !== -1) {
                 content = content.substring(0, startIndex) + content.substring(endIndex + endMarker.length);
                 // Also remove the call
-                content = content.replace(/\s*loadDotenv\(\)/g, '');
+                content = content.replace(/\s*loadDotenv\((?:delegate)?\)/g, '');
                 fs.writeFileSync(absPath, content);
             }
         }

@@ -4,7 +4,10 @@ import fg from 'fast-glob';
 const { glob } = fg;
 import { setupIosBridge } from '../../utils/iosBridge.js';
 import { definePlatform } from '../definePlatform.js';
+import { escapeRegExp } from '../../utils/regexGuard.js';
 import type { AdvancedFixContext, AdvancedFixResult, PostFixContext } from '../types.js';
+
+const PLIST_INJECT_MARKER = '<!-- Blinder -->';
 
 export default definePlatform({
   id: 'ios',
@@ -13,13 +16,17 @@ export default definePlatform({
 
   detect: async (repoPath: string): Promise<boolean> => {
     const hasIosDir = fs.existsSync(path.join(repoPath, 'ios'));
-    const xcodeProjects = await glob(['**/*.xcodeproj', '**/*.xcworkspace'], { 
-      cwd: repoPath, 
+    // .xcodeproj / .xcworkspace are directories — fast-glob lists only files by default.
+    const xcodeProjects = await glob(['**/*.xcodeproj', '**/*.xcworkspace'], {
+      cwd: repoPath,
+      onlyDirectories: true,
       deep: 5,
       ignore: ['**/node_modules/**', '**/Pods/**', '**/Carthage/**', '**/DerivedData/**']
     });
 
-    const hasIosFiles = (await glob(['**/*.{swift,m,h,mm,plist}'], {
+    // Apple-specific signals only: a lone .h / .plist is common in C/C++,
+    // JNI and Node native modules and must not make a project "iOS".
+    const hasIosFiles = (await glob(['**/*.{swift,m,mm}', '**/Podfile'], {
       cwd: repoPath,
       deep: 3,
       ignore: ['**/node_modules/**', '**/Pods/**']
@@ -96,12 +103,14 @@ GoogleService-Info.plist
 `,
 
   getAutoFixReplacement: (match: string, envVarName: string, ext: string): string => {
-    if (ext === '.plist' || ext === '.xcconfig') {
-      return `$(${envVarName})`;
+    if (ext === '.plist') {
+      // Not $(VAR): Xcode expands an undefined build setting to "" while
+      // processing Info.plist. The bridge run script swaps this token instead.
+      return `__BLINDER_ENV_${envVarName}__`;
     }
     // Default Swift/ObjC accessor
     if (ext === '.swift') {
-        return `(Bundle.main.object(forInfoDictionaryKey: "${envVarName}") as? String ?? "${match}")`;
+        return `(Bundle.main.object(forInfoDictionaryKey: "${envVarName}") as? String ?? "")`;
     }
     if (ext === '.m' || ext === '.mm' || ext === '.h') {
         return `[[NSBundle mainBundle] objectForInfoDictionaryKey:@"${envVarName}"]`;
@@ -227,7 +236,8 @@ GoogleService-Info.plist
 
       const dictStartIdx = content.indexOf('<dict>');
       const firstKeyIdx = content.indexOf('<key>', dictStartIdx);
-      const injection = `\t<key>${envVarName}</key>\n\t<string>$(${envVarName})</string>\n`;
+      // Marker comment: teardownBridge removes exactly these entries on rollback.
+      const injection = `\t<key>${envVarName}</key>\n\t<string>$(${envVarName})</string>${PLIST_INJECT_MARKER}\n`;
       
       let newContent: string;
       if (firstKeyIdx !== -1) {
@@ -250,6 +260,21 @@ GoogleService-Info.plist
   },
 
   teardownBridge: async (repoPath: string): Promise<void> => {
+    // Info.plist entries postFix injected (marker-tagged only — user keys stay).
+    const plists = await glob('**/Info.plist', {
+      cwd: repoPath,
+      ignore: ['**/Pods/**', '**/build/**', '**/DerivedData/**', '**/node_modules/**', '**/maskedProject*/**'],
+      absolute: true
+    });
+    // Exactly the text postFix inserted (it lands after the original line's
+    // indentation, so leading whitespace belongs to the user's next line).
+    const injected = new RegExp(`\\t<key>([A-Za-z_][A-Za-z0-9_]*)</key>\\n\\t<string>\\$\\(\\1\\)</string>${escapeRegExp(PLIST_INJECT_MARKER)}\\n`, 'g');
+    for (const p of plists) {
+      const content = fs.readFileSync(p, 'utf8');
+      const cleaned = content.replace(injected, '');
+      if (cleaned !== content) fs.writeFileSync(p, cleaned);
+    }
+
     // Logic to remove Podfile hooks and setup scripts
     const podfilePaths = await glob('**/Podfile', {
         cwd: repoPath,

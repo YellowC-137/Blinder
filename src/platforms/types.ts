@@ -48,6 +48,8 @@ export interface PlatformConfig {
   ignorePaths?: string[];
 
   getAutoFixReplacement?(match: string, envVarName: string, ext: string): string;
+  /** Final .env key for a secret in this file (e.g. React's VITE_/REACT_APP_ prefix). */
+  envVarNameFor?(envVarName: string, context: { repoPath: string; relPath: string; absPath: string }): string;
   getGitignoreTemplate?(): string;
   applyAdvancedFix?(context: AdvancedFixContext): Promise<AdvancedFixResult>;
   setupBridge?(repoPath: string): Promise<void>;
@@ -68,7 +70,6 @@ export interface ProtectionOptions {
 }
 
 export interface ScannerOptions {
-  includeExamples?: boolean;
   customPatterns?: SecretPattern[];
   ignore?: string[];
   scanComments?: boolean;

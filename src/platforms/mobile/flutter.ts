@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { setupFlutterBridge } from '../../utils/flutterBridge.js';
+import { setupFlutterBridge, FLUTTER_WRAPPER_MARKER } from '../../utils/flutterBridge.js';
 import { definePlatform } from '../definePlatform.js';
 import { escapeRegExp } from '../../utils/regexGuard.js';
 
@@ -48,9 +48,10 @@ export default definePlatform({
 **/generated_plugin_registrant.dart
 `,
 
-  getAutoFixReplacement: (match: string, envVarName: string, ext: string): string => {
+  getAutoFixReplacement: (_match: string, envVarName: string, ext: string): string => {
     if (ext === '.dart') {
-        return `String.fromEnvironment('${envVarName}', defaultValue: '${match}')`;
+        // Only guaranteed to work when invoked as const (Dart docs).
+        return `const String.fromEnvironment('${envVarName}')`;
     }
     return `process.env.${envVarName}`;
   },
@@ -62,7 +63,8 @@ export default definePlatform({
   teardownBridge: async (repoPath: string): Promise<void> => {
     // 1. Remove Flutter CLI wrapper
     const wrapperPath = path.join(repoPath, 'f.sh');
-    if (fs.existsSync(wrapperPath)) {
+    // Only delete the wrapper Blinder generated — a user's own f.sh stays.
+    if (fs.existsSync(wrapperPath) && fs.readFileSync(wrapperPath, 'utf8').includes(FLUTTER_WRAPPER_MARKER)) {
         fs.unlinkSync(wrapperPath);
     }
 

@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import inquirer from 'inquirer';
@@ -15,6 +16,15 @@ interface AddPlatformAnswers {
 }
 
 export async function addPlatform(_repoPath: string): Promise<void> {
+  const sourceRoot: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  // From an installed build (dist/) this would write .ts next to compiled .js
+  // and register a non-existent import — breaking every later command.
+  if (!fs.existsSync(path.join(sourceRoot, 'platforms', 'index.ts'))) {
+    logger.error(t('add_platform_source_only'));
+    process.exitCode = 1;
+    return;
+  }
+
   logger.header(t('add_platform_header'));
   logger.info(t('add_platform_start'));
 
@@ -76,8 +86,6 @@ export async function addPlatform(_repoPath: string): Promise<void> {
   const category: string = categoryChoice === 'custom' ? (customCategory as string) : categoryChoice;
   const config = { ...answers, category };
 
-  const sourceRoot: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
   try {
     const pluginPath: string = generatePluginFile(sourceRoot, config);
     logger.success(t('add_platform_created', { path: path.relative(sourceRoot, pluginPath) }));
@@ -100,5 +108,6 @@ export async function addPlatform(_repoPath: string): Promise<void> {
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     logger.error(message);
+    process.exitCode = 1;
   }
 }

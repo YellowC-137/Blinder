@@ -11,7 +11,7 @@
 [![License: ISC](https://img.shields.io/badge/license-ISC-blue.svg)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20Android%20%7C%20Flutter%20%7C%20Node%20%7C%20Spring%20%7C%20React%20%7C%20Ruby-orange.svg)](#-지원-플랫폼--언어)
 [![Plugin Architecture](https://img.shields.io/badge/architecture-plugin--based-purple.svg)](./docs/architecture.md)
-[![CI Ready](https://img.shields.io/badge/CI-ready-success.svg)](./docs/commands.md#c-1-blinder-scan----수동-스캔-수정-없음)
+[![CI Ready](https://img.shields.io/badge/CI-ready-success.svg)](./docs/commands.md#c-1-blinder-scan--수동-스캔-수정-없음)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.md)
 
 
@@ -45,11 +45,7 @@ blinder restore     # AI 수정안(mask 사본)을 원본에 머지
 ```
 
 > [!IMPORTANT]
-> 어떤 명령이든 실행 **전에 반드시 `git commit`**. Blinder는 빌드 핵심 파일(`build.gradle`, `Podfile`, `Info.plist`, `.pbxproj`)까지 수정합니다.
-
----
-
-![Blinder CLI Demo](./Kapture.gif)
+> 어떤 명령이든 실행 **전에 반드시 `git commit`**. Blinder는 빌드 핵심 파일(`build.gradle`, `Podfile`, `Info.plist`)까지 수정하며, iOS는 이후 `pod install` 시 Podfile 훅이 Xcode 프로젝트(`.pbxproj`)에 Run Script를 추가합니다.
 
 ---
 
@@ -76,7 +72,7 @@ blinder restore     # AI 수정안(mask 사본)을 원본에 머지
 시크릿 ↔ 토큰 매핑은 사본 **밖** (`<프로젝트 루트>/.blinder_maps/`)에 저장되므로, 마스킹된 사본을 통째로 AI에 공유해도 시크릿이 새어 나가지 않습니다.
 
 > [!IMPORTANT]
-> mask를 실행할 경우, build가 불가합니다. AI Agent 읽기전용 프로젝트 생성. 
+> `mask` 사본은 **빌드할 수 없습니다**. 시크릿이 토큰으로 바뀐 AI 에이전트용 읽기 전용 사본입니다.
 
 ### 어떤 워크플로를 쓸까?
 
@@ -121,15 +117,15 @@ blinder blind --from gitleaks.json      # 탐지는 Gitleaks, 수정은 Blinder
 
 | 플랫폼 | 카테고리 | 감지 파일 | 스캔 확장자 | 상태 |
 |---|---|---|---|:---:|
-| **iOS** (Swift / Obj-C) | mobile | `*.xcodeproj`, `Podfile` | `.swift`, `.m`, `.h`, `.plist`, `.xcconfig` | ✅ Stable |
-| **Android** (Kotlin / Java) | mobile | `build.gradle`, `AndroidManifest.xml` | `.kt`, `.java`, `.xml`, `.gradle`, `.properties` | ✅ Stable |
+| **iOS** (Swift / Obj-C) | mobile | `*.xcodeproj`, `Podfile` | `.swift`, `.m`, `.mm`, `.h`, `.plist`, `.xcconfig` | ✅ Stable |
+| **Android** (Kotlin / Java) | mobile | `build.gradle`, `AndroidManifest.xml` | `.kt`, `.kts`, `.java`, `.xml`, `.gradle`, `.properties`, `.json` | ✅ Stable |
 | **Flutter** (Dart) | mobile | `pubspec.yaml` | `.dart`, `.yaml` | ✅ Stable |
 | **Node.js** | backend | `package.json` (frontend deps 없음) | `.js`, `.mjs`, `.cjs`, `.ts` | ✅ Stable |
 | **Java** | backend | `pom.xml` 또는 `src/main/java/` | `.java`, `.properties`, `.xml` | ✅ Stable |
-| **Spring Boot** | backend | `pom.xml`(spring-boot-starter) | `.java`, `.kt`, `.properties`, `.yml`, `.xml` | ✅ Stable |
-| **React** (CRA / Vite / Next.js) | frontend | `package.json` (`react` deps) | `.js`, `.jsx`, `.ts`, `.tsx` | ✅ Stable |
+| **Spring Boot** | backend | `pom.xml`(spring-boot-starter) | `.java`, `.kt`, `.properties`, `.yml`, `.yaml`, `.xml` | ✅ Stable |
+| **React** (CRA / Vite / Next.js) | frontend | `package.json` (`react` deps) | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx` | ✅ Stable |
 | **Ruby** | backend | `Gemfile` | `.rb` | ✅ Stable |
-| **Common** | core | (모든 프로젝트) | `.env`, `.json` | ✅ Stable |
+| **Common** | core | (모든 프로젝트) | `.json` (`.env` 자체는 시크릿 보관소라 스캔 제외) | ✅ Stable |
 
 > 신규 플랫폼 추가 → [Plugin Architecture 가이드](./docs/architecture.md) 또는 [CONTRIBUTING.md](./CONTRIBUTING.md)
 
@@ -139,7 +135,7 @@ blinder blind --from gitleaks.json      # 탐지는 Gitleaks, 수정은 Blinder
 
 | 문서 | 내용 |
 |---|---|
-| [📋 commands.md](./docs/commands.md) | 전체 명령어 상세 가이드 (`blind`, `bridge`, `hook`, `mask`, `restore`, `scan`, `rollback`) |
+| [📋 commands.md](./docs/commands.md) | 전체 명령어 상세 가이드 (`blind`, `bridge`, `hook`, `mask`, `restore`, `scan`, `rollback`, `gitignore`, `add_platform`, `set_language`) 및 전역 옵션 |
 | [⚙️ configuration.md](./docs/configuration.md) | `.blinderSettings` 옵션, 커스텀 패턴, 메타데이터 파일 |
 | [🔧 platforms.md](./docs/platforms.md) | 플랫폼별 Auto-fix 예시, 유의사항, 구조화 파일 정책 |
 | [🔌 architecture.md](./docs/architecture.md) | 플러그인 아키텍처, IPlatform 인터페이스, 신규 플랫폼 추가 가이드 |
@@ -153,6 +149,9 @@ Blinder는 현재 워킹 트리 기준. 과거 커밋은 [BFG Repo-Cleaner](http
 **Q. `blind` 후 빌드가 깨졌어요.**
 `blinder bridge` 미실행이 원인. 실행 후에도 깨지면 `blinder rollback`으로 즉시 복구.
 
+**Q. `blind` 후 앱에서 값이 비어 있어요.**
+치환된 코드에는 원본 시크릿이 남지 않습니다(fallback = 빈 문자열). 로컬은 `.env` + `blinder bridge`, 배포 환경은 같은 이름의 환경변수/빌드 설정을 주입하세요.
+
 **Q. AI 사본(`maskedProject_*`)을 그대로 빌드해도 되나요?**
 ❌ 절대 안 됩니다. `__BLINDER_*__` 토큰 때문에 컴파일 에러 발생. 사본은 **읽기 전용**.
 
@@ -162,6 +161,7 @@ Blinder는 현재 워킹 트리 기준. 과거 커밋은 [BFG Repo-Cleaner](http
 - name: Scan secrets
   run: npx -y github:YellowC-137/Blinder scan --ci
 ```
+기본적으로 테스트/예시처럼 보이는 매치(`test/`, `example`, `mock` 등)도 **모두 보고하고 CI를 실패시킵니다** — 휴리스틱이 실제 키를 놓치지 않도록. 테스트 픽스처 때문에 CI가 계속 실패한다면 `scan --ci --exclude-examples`로 해당 매치를 제외할 수 있습니다(제외 건수는 출력됨). 의도된 더미 값은 `.blinderSettings`의 `ignorePaths`로 경로째 빼는 편이 더 명확합니다.
 
 **Q. `.blinder_protect.json` / `.blinder_maps/`를 git에 커밋해야 하나요?**
 ❌ 모두 `.gitignore`에 자동 추가됨. `restore`/`rollback`이 끝나기 전까지 로컬에서도 절대 삭제 금지.
@@ -189,10 +189,18 @@ Blinder는 현재 워킹 트리 기준. 과거 커밋은 [BFG Repo-Cleaner](http
 
 ## 🤝 기여하기 · 라이선스
 
-신규 플랫폼 플러그인, 버그 리포트, 문서 개선 모두 환영합니다.
+신규 플랫폼 플러그인, 버그 리포트, 문서 개선, 탐지 패턴 추가 모두 환영합니다.
 
 - 🐛 **버그 리포트**: [GitHub Issues](https://github.com/YellowC-137/Blinder/issues)
 - 💡 **기능 제안**: [GitHub Discussions](https://github.com/YellowC-137/Blinder/discussions)
-- 🔌 **신규 플랫폼 PR**: `blinder add_platform` → 파일 다듬기 → PR → [CONTRIBUTING.md](./CONTRIBUTING.md)
+- 🔌 **신규 플랫폼 PR**: 저장소 clone → `npm run add-platform` → 파일 다듬기 → PR ([CONTRIBUTING.md](./CONTRIBUTING.md))
+- 🔐 **보안 취약점**: 공개 이슈 대신 [SECURITY.md](./SECURITY.md)
 
 [ISC License](./LICENSE) © Blinder Contributors.
+
+<div align="center">
+
+**시크릿은 빼고, 코드는 그대로.**
+⭐ 유용했다면 Star를 눌러주세요.
+
+</div>

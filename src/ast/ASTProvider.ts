@@ -145,22 +145,29 @@ class ASTProvider {
       const tree = parser.parse(sourceCode);
       if (!tree) return true; // Fallback to Regex
 
-      // 해당 오프셋에 있는 노드 찾기
-      const node = tree.rootNode.descendantForIndex(startOffset);
+      // Trees live in WASM memory (not GC'd) — always release.
+      try {
+        // 해당 오프셋에 있는 노드 찾기
+        const node = tree.rootNode.descendantForIndex(startOffset);
 
-      if (!node) return false;
+        if (!node) return false;
 
-      // 노드 타입 검사 (언어별로 다를 수 있음)
-      const type = node.type.toLowerCase();
-      const isString = type.includes('string') || type.includes('literal') || type.includes('text');
-      const isComment = type.includes('comment');
+        // 노드 타입 검사 (언어별로 다를 수 있음)
+        const type = node.type.toLowerCase();
+        // preproc_arg: a #define body is unparsed raw text in C-family grammars,
+        // so `#define K @"secret"` never yields a string node.
+        const isString = type.includes('string') || type.includes('literal') || type.includes('text') || type === 'preproc_arg';
+        const isComment = type.includes('comment');
 
-      // 주석 내부에 있으면 기본은 거부. 단, 사용자가 명시적으로 주석 스캔을 옵트인한 경우(opts.allowComments)에는
-      // 정규식이 이미 시크릿 형태를 확정했으므로 매치를 통과시킨다.
-      if (isComment) return opts.allowComments === true;
+        // 주석 내부에 있으면 기본은 거부. 단, 사용자가 명시적으로 주석 스캔을 옵트인한 경우(opts.allowComments)에는
+        // 정규식이 이미 시크릿 형태를 확정했으므로 매치를 통과시킨다.
+        if (isComment) return opts.allowComments === true;
 
-      // 문자열 리터럴 내부인지 확인
-      return isString;
+        // 문자열 리터럴 내부인지 확인
+        return isString;
+      } finally {
+        tree.delete();
+      }
     } catch (err) {
       // AST 실패 시 디버그 로그만 남기고 조용히 Regex 결과로 대체
       logger.debug(t('ast_skipped', { file: path.basename(filePath), msg: (err as Error).message }));

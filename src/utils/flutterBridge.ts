@@ -3,6 +3,9 @@ import path from 'path';
 import logger from './logger.js';
 import { t } from './i18n.js';
 
+/** First-line marker identifying the f.sh that Blinder generated (setup/teardown ownership). */
+export const FLUTTER_WRAPPER_MARKER = '# Blinder Flutter CLI Wrapper';
+
 interface LaunchConfig {
   toolArgs?: string[];
   args?: string[];
@@ -33,12 +36,15 @@ export async function setupFlutterBridge(repoPath: string): Promise<void> {
       
       if (!content.includes(defineArg)) {
           // 1. If toolArgs exists, prepend to it
+          // An empty array must not become `["…", ]` (trailing comma breaks JSON).
+          const prepend = (key: string) => (_m: string, emptyClose?: string): string =>
+            emptyClose ? `"${key}": ["${defineArg}"]` : `"${key}": ["${defineArg}", `;
           if (content.includes('"toolArgs"')) {
-              content = content.replace(/"toolArgs":\s*\[/g, `"toolArgs": ["${defineArg}", `);
-          } 
+              content = content.replace(/"toolArgs":\s*\[(\s*\])?/g, prepend('toolArgs'));
+          }
           // 2. If args exists, prepend to it
           else if (content.includes('"args"')) {
-              content = content.replace(/"args":\s*\[/g, `"args": ["${defineArg}", `);
+              content = content.replace(/"args":\s*\[(\s*\])?/g, prepend('args'));
           }
           // 3. Fallback: Parse JSON, inject toolArgs safely into each configuration
           else {
@@ -98,17 +104,22 @@ export async function setupFlutterBridge(repoPath: string): Promise<void> {
   // 3. Command Line Wrapper: f.sh
   const wrapperPath: string = path.join(repoPath, 'f.sh');
   const wrapperContent: string = `#!/bin/bash
-# Blinder Flutter CLI Wrapper
+${FLUTTER_WRAPPER_MARKER}
 # Usage: ./f.sh run, ./f.sh build apk, etc.
 flutter "$@" --dart-define-from-file=.env
 `;
 
-  try {
-    fs.writeFileSync(wrapperPath, wrapperContent, { mode: 0o755 });
-    logger.success(t('flutter_cli_wrapper_gen'));
-    updated = true;
-  } catch (err: unknown) {
-    logger.warn(t('flutter_cli_wrapper_failed'));
+  // Never overwrite a user's own f.sh — only one Blinder generated.
+  if (fs.existsSync(wrapperPath) && !fs.readFileSync(wrapperPath, 'utf8').includes(FLUTTER_WRAPPER_MARKER)) {
+    logger.warn(t('flutter_wrapper_exists', { path: wrapperPath }));
+  } else {
+    try {
+      fs.writeFileSync(wrapperPath, wrapperContent, { mode: 0o755 });
+      logger.success(t('flutter_cli_wrapper_gen'));
+      updated = true;
+    } catch (err: unknown) {
+      logger.warn(t('flutter_cli_wrapper_failed'));
+    }
   }
 
   if (updated) {

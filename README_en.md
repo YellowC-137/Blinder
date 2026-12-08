@@ -11,7 +11,7 @@
 [![License: ISC](https://img.shields.io/badge/license-ISC-blue.svg)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20Android%20%7C%20Flutter%20%7C%20Node%20%7C%20Spring%20%7C%20React%20%7C%20Ruby-orange.svg)](#-supported-platforms--languages)
 [![Plugin Architecture](https://img.shields.io/badge/architecture-plugin--based-purple.svg)](./docs/architecture.md)
-[![CI Ready](https://img.shields.io/badge/CI-ready-success.svg)](./docs/commands.md)
+[![CI Ready](https://img.shields.io/badge/CI-ready-success.svg)](./docs/commands.md#c-1-blinder-scan--수동-스캔-수정-없음)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./CONTRIBUTING.md)
 
 
@@ -45,11 +45,7 @@ blinder restore     # merge AI edits (from a mask copy) back to original
 ```
 
 > [!IMPORTANT]
-> **Always `git commit` before any command.** Blinder modifies build-critical files (`build.gradle`, `Podfile`, `Info.plist`, `.pbxproj`).
-
----
-
-![Blinder CLI Demo](./Kapture.gif)
+> **Always `git commit` before any command.** Blinder modifies build-critical files (`build.gradle`, `Podfile`, `Info.plist`); on iOS the Podfile hook then adds a Run Script to the Xcode project (`.pbxproj`) at `pod install`.
 
 ---
 
@@ -76,7 +72,7 @@ blinder restore     # merge AI edits (from a mask copy) back to original
 The secret ↔ token mapping is stored **outside** the copy (`<project root>/.blinder_maps/`), so sharing the entire masked directory with an AI leaks nothing.
 
 > [!IMPORTANT]
-> You cant Build masked project. It is only for AI Agent read-only project.
+> The `mask` copy **cannot be built** — secrets are replaced with tokens. It is a read-only copy for AI agents.
 
 ### Which workflow should I use?
 
@@ -121,15 +117,15 @@ blinder blind --from gitleaks.json      # Gitleaks finds, Blinder fixes
 
 | Platform | Category | Detection file | Scan extensions | Status |
 |---|---|---|---|:---:|
-| **iOS** (Swift / Obj-C) | mobile | `*.xcodeproj`, `Podfile` | `.swift`, `.m`, `.h`, `.plist`, `.xcconfig` | ✅ Stable |
-| **Android** (Kotlin / Java) | mobile | `build.gradle`, `AndroidManifest.xml` | `.kt`, `.java`, `.xml`, `.gradle`, `.properties` | ✅ Stable |
+| **iOS** (Swift / Obj-C) | mobile | `*.xcodeproj`, `Podfile` | `.swift`, `.m`, `.mm`, `.h`, `.plist`, `.xcconfig` | ✅ Stable |
+| **Android** (Kotlin / Java) | mobile | `build.gradle`, `AndroidManifest.xml` | `.kt`, `.kts`, `.java`, `.xml`, `.gradle`, `.properties`, `.json` | ✅ Stable |
 | **Flutter** (Dart) | mobile | `pubspec.yaml` | `.dart`, `.yaml` | ✅ Stable |
 | **Node.js** | backend | `package.json` (no frontend deps) | `.js`, `.mjs`, `.cjs`, `.ts` | ✅ Stable |
 | **Java** | backend | `pom.xml` or `src/main/java/` | `.java`, `.properties`, `.xml` | ✅ Stable |
-| **Spring Boot** | backend | `pom.xml`(spring-boot-starter) | `.java`, `.kt`, `.properties`, `.yml`, `.xml` | ✅ Stable |
-| **React** (CRA / Vite / Next.js) | frontend | `package.json` (`react` deps) | `.js`, `.jsx`, `.ts`, `.tsx` | ✅ Stable |
+| **Spring Boot** | backend | `pom.xml`(spring-boot-starter) | `.java`, `.kt`, `.properties`, `.yml`, `.yaml`, `.xml` | ✅ Stable |
+| **React** (CRA / Vite / Next.js) | frontend | `package.json` (`react` deps) | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx` | ✅ Stable |
 | **Ruby** | backend | `Gemfile` | `.rb` | ✅ Stable |
-| **Common** | core | (every project) | `.env`, `.json` | ✅ Stable |
+| **Common** | core | (every project) | `.json` (`.env` itself is the secret store and is not scanned) | ✅ Stable |
 
 > Add a new platform → [Plugin Architecture Guide](./docs/architecture.md) or [CONTRIBUTING.md](./CONTRIBUTING.md)
 
@@ -139,7 +135,7 @@ blinder blind --from gitleaks.json      # Gitleaks finds, Blinder fixes
 
 | Doc | Contents |
 |---|---|
-| [📋 commands.md](./docs/commands.md) | Full command reference (`blind`, `bridge`, `hook`, `mask`, `restore`, `scan`, `rollback`) |
+| [📋 commands.md](./docs/commands.md) | Full command reference (`blind`, `bridge`, `hook`, `mask`, `restore`, `scan`, `rollback`, `gitignore`, `add_platform`, `set_language`) and global options |
 | [⚙️ configuration.md](./docs/configuration.md) | `.blinderSettings` options, custom patterns, metadata files |
 | [🔧 platforms.md](./docs/platforms.md) | Per-platform auto-fix examples, caveats, structured-file policy |
 | [🔌 architecture.md](./docs/architecture.md) | Plugin architecture, IPlatform interface, adding new platforms |
@@ -153,6 +149,9 @@ Blinder works on the current working tree only. Clean older commits with [BFG Re
 **Q. I ran `blind` and the build broke.**
 Almost always caused by skipping `bridge`. Run `blinder bridge`. Still broken? `blinder rollback` reverts everything instantly.
 
+**Q. After `blind`, the value is empty at runtime.**
+Rewritten code no longer contains the original secret (the fallback is an empty string). Locally use `.env` + `blinder bridge`; in deployed environments inject the same-named env vars / build settings.
+
 **Q. Can I build the masked copy (`maskedProject_*`)?**
 ❌ Never. Every secret is replaced with a `__BLINDER_*__` token — compile errors guaranteed. The copy is **read-only**.
 
@@ -162,6 +161,7 @@ For serious gating we recommend Gitleaks/TruffleHog; for a quick start:
 - name: Scan secrets
   run: npx -y github:YellowC-137/Blinder scan --ci
 ```
+By default, test/example-looking matches (`test/`, `example`, `mock`, …) are **reported and fail CI** too, so the heuristic can never hide a real key. If test fixtures keep failing CI, `scan --ci --exclude-examples` leaves them out (the excluded count is printed). For intentional dummy values, excluding the path via `ignorePaths` in `.blinderSettings` is clearer.
 
 **Q. Should I commit `.blinder_protect.json` / `.blinder_maps/`?**
 ❌ Both are auto-added to `.gitignore`. Local-only. **Never delete them** until `restore`/`rollback` is done — without them, merging back is not possible.
@@ -193,7 +193,8 @@ Plugins for new platforms, bug reports, doc improvements, and pattern additions 
 
 - 🐛 **Bug reports**: [GitHub Issues](https://github.com/YellowC-137/Blinder/issues)
 - 💡 **Feature requests**: [GitHub Discussions](https://github.com/YellowC-137/Blinder/discussions)
-- 🔌 **New-platform PRs**: `blinder add_platform` → refine → PR → [CONTRIBUTING.md](./CONTRIBUTING.md)
+- 🔌 **New-platform PRs**: clone the repo → `npm run add-platform` → refine → PR ([CONTRIBUTING.md](./CONTRIBUTING.md))
+- 🔐 **Security vulnerabilities**: see [SECURITY.md](./SECURITY.md), not public issues
 
 [ISC License](./LICENSE) © Blinder Contributors.
 

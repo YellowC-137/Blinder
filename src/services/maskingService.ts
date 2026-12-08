@@ -67,6 +67,8 @@ export async function performMasking(
   };
 
   const secretsByFile = results.reduce<Record<string, ScanResult[]>>((acc, s) => {
+    // Sensitive-file warnings name a whole file, not a value to redact.
+    if (s.isSensitiveFile) return acc;
     if (!acc[s.file]) acc[s.file] = [];
     acc[s.file].push(s);
     return acc;
@@ -89,7 +91,13 @@ export async function performMasking(
     const destPath = path.join(maskDir, relPath);
 
     try {
-      if (fs.statSync(srcPath).isDirectory()) continue;
+      const st = fs.lstatSync(srcPath);
+      // A symlink may point outside the repo; copying it would leak its target.
+      if (st.isSymbolicLink()) {
+        logger.warn(t('mask_symlink_skipped', { file: relPath }));
+        continue;
+      }
+      if (st.isDirectory()) continue;
     } catch (err) {
       logger.debug(`Skipping ${relPath}: ${(err as Error).message}`);
       continue;

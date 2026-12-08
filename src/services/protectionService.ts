@@ -10,7 +10,7 @@ import type { Platform, ProtectionOptions } from '../platforms/types.js';
 /**
  * findPlatformForExtension
  */
-function findPlatformForExtension(platforms: Platform[], ext: string): Platform {
+export function findPlatformForExtension(platforms: Platform[], ext: string): Platform {
   const matching = platforms.find(p => (p.commonExtensions || []).includes(ext));
   if (matching) return matching;
   return platforms.find(p => p.id === 'common') || platforms[0];
@@ -286,10 +286,17 @@ export function prepareEnvContent(results: Array<ScanResult & { envVarName: stri
   const existingEnvVars = parseEnv(existingEnv);
   const selected: Array<ScanResult & { envVarName: string; secretValue: string }> = [];
 
+  const has = (k: string): boolean => Object.prototype.hasOwnProperty.call(existingEnvVars, k);
   for (const res of results) {
-    const { envVarName, secretValue } = res;
-    selected.push(res);
-    if (!Object.prototype.hasOwnProperty.call(existingEnvVars, envVarName)) {
+    const { secretValue } = res;
+    // Name already holds a DIFFERENT value (earlier blind / user entry): never
+    // rewire this source to someone else's value — take the next free suffix.
+    let envVarName = res.envVarName;
+    for (let i = 2; has(envVarName) && existingEnvVars[envVarName] !== secretValue; i++) {
+      envVarName = `${res.envVarName}_${i}`;
+    }
+    selected.push(envVarName === res.envVarName ? res : { ...res, envVarName });
+    if (!has(envVarName)) {
       if (envContent && !envContent.endsWith('\n')) envContent += '\n';
       envContent += `${envVarName}=${secretValue}\n`;
       envExampleContent += `${envVarName}=your_secret_here\n`;

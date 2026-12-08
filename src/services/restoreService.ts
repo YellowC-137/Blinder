@@ -130,6 +130,8 @@ interface ChangeReport {
   modified: string[];
   added: string[];
   deleted: string[];
+  /** Symlinks found in the masked copy — never followed, never applied. */
+  symlinks: string[];
   unchanged: number;
 }
 
@@ -137,25 +139,20 @@ interface ChangeReport {
  * detectChanges
  */
 export function detectChanges(maskDir: string, repoPath: string, mapData: MaskingMap, options: DetectChangesOptions = {}): ChangeReport {
-  const changes: ChangeReport = { modified: [], added: [], deleted: [], unchanged: 0 };
+  const changes: ChangeReport = { modified: [], added: [], deleted: [], symlinks: [], unchanged: 0 };
   const { allFiles } = mapData;
 
-  const currentFiles = fs.readdirSync(maskDir, { recursive: true, withFileTypes: true })
-    .filter(d => {
-      if (d.isFile()) return true;
-      // Dirent.isFile() is lstat-based: false for symlinks. Follow them like
-      // the old statSync walker did, or a symlinked file is reported as
-      // "deleted" and restore offers to delete the original source file.
-      if (!d.isSymbolicLink()) return false;
-      const parent = (d as any).parentPath ?? (d as any).path ?? maskDir;
-      try { return fs.statSync(path.join(parent, d.name)).isFile(); }
-      catch { return false; } // broken link — ignore
-    })
-    .map(d => {
-      const parent = (d as any).parentPath ?? (d as any).path ?? maskDir;
-      return path.relative(maskDir, path.join(parent, d.name));
-    })
-    .filter(f => f !== '.blinder_map.json' && !isOsMetadata(f));
+  // The masked copy is untrusted (an agent wrote to it) and mask never creates
+  // symlinks, so a symlink here could point at .env or ~/.ssh — reading through
+  // it would copy that target into the repo. Never follow: list it as present
+  // (so the original isn't reported "deleted") and report it as unapplied.
+  const relOf = (d: fs.Dirent): string =>
+    path.relative(maskDir, path.join((d as any).parentPath ?? (d as any).path ?? maskDir, d.name));
+  const entries = fs.readdirSync(maskDir, { recursive: true, withFileTypes: true })
+    .filter(d => d.isFile() || d.isSymbolicLink())
+    .filter(d => { const f = relOf(d); return f !== '.blinder_map.json' && !isOsMetadata(f); });
+  const symlinkSet = new Set(entries.filter(d => d.isSymbolicLink()).map(relOf));
+  const currentFiles = entries.map(relOf);
 
   const pathPrefixes = options.paths && options.paths.length > 0 ? options.paths : [];
   const isTarget = (f: string): boolean => pathPrefixes.length === 0 || pathPrefixes.some(p => f.startsWith(p));
@@ -167,7 +164,8 @@ export function detectChanges(maskDir: string, repoPath: string, mapData: Maskin
   const currentSet = new Set(filteredCurrent);
 
   for (const f of filteredCurrent) {
-    if (!originalSet.has(f)) changes.added.push(f);
+    if (symlinkSet.has(f)) changes.symlinks.push(f);
+    else if (!originalSet.has(f)) changes.added.push(f);
   }
 
   for (const f of filteredAll) {
@@ -175,7 +173,7 @@ export function detectChanges(maskDir: string, repoPath: string, mapData: Maskin
   }
 
   for (const f of filteredAll) {
-    if (!currentSet.has(f)) continue;
+    if (!currentSet.has(f) || symlinkSet.has(f)) continue;
 
     const maskedPath = path.join(maskDir, f);
     const originalPath = path.join(repoPath, f);
@@ -214,12 +212,19 @@ export function findMaskedDirectory(repoPath: string): string | null {
   // New layout: maps live in .blinder_maps/<maskDirName>.json
   const mapsDir = path.join(repoPath, '.blinder_maps');
   try {
-    const mapFiles = fs.readdirSync(mapsDir).filter(f => f.endsWith('.json'));
+    // _hook.json belongs to `hook install` (.blinder_shadow), not to a mask copy.
+    const mapFiles = fs.readdirSync(mapsDir).filter(f => f.endsWith('.json') && f !== '_hook.json');
     // Prefer the convention-named map when several exist
     const conventionMap = `${path.basename(conventionDir)}.json`;
     mapFiles.sort((a, b) => (a === conventionMap ? -1 : 0) - (b === conventionMap ? -1 : 0));
     for (const mf of mapFiles) {
-      const dir = path.join(repoPath, mf.slice(0, -'.json'.length));
+      // The map records where its copy lives (may be nested or outside the
+      // repo, e.g. -o out/masked); the file name is only its basename.
+      let dir = path.join(repoPath, mf.slice(0, -'.json'.length));
+      try {
+        const recorded = (JSON.parse(fs.readFileSync(path.join(mapsDir, mf), 'utf8')) as MaskingMap).maskDir;
+        if (typeof recorded === 'string' && recorded) dir = path.resolve(repoPath, recorded);
+      } catch { /* unreadable map — fall back to the basename layout */ }
       if (fs.existsSync(dir)) return dir;
     }
   } catch { /* no .blinder_maps dir — fall through to legacy lookup */ }

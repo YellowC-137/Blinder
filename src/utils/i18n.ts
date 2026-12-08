@@ -33,6 +33,7 @@ const translations: Record<string, Record<string, string>> = {
     detected_platforms: '감지된 플랫폼:',
     scanning_secrets: '시크릿 스캔 중...',
     scan_complete: '스캔 완료. {count}개의 잠재적 시크릿 발견.',
+    scan_examples_hidden: '--exclude-examples: 테스트/예시로 보이는 매치 {count}건을 보고·--ci 판정에서 제외했습니다.',
     no_secrets: '시크릿을 찾지 못했습니다!',
     header_results: '스캔 결과',
     tips: '💡 팁: 프로젝트 루트에 ".blinderSettings" 파일을 두어 특정 폴더를 무시할 수 있습니다.',
@@ -75,7 +76,7 @@ const translations: Record<string, Record<string, string>> = {
 
     // Build / commit warnings
     caution_build_modify: '⚠️  주의: 빌드 설정 파일이 수정될 수 있습니다',
-    caution_build_detail: '   본 도구는 auto-fix 또는 환경변수 브릿지 수행 시 build.gradle, .pbxproj 등 핵심 빌드 파일을 수정할 수 있습니다.',
+    caution_build_detail: '   본 도구는 auto-fix 또는 환경변수 브릿지 수행 시 build.gradle, Podfile, Info.plist 등 핵심 빌드 파일을 수정할 수 있습니다 (iOS .pbxproj는 pod install 시 Podfile 훅이 수정).',
     caution_commit_first: '   진행 전에 모든 변경 사항을 Git에 커밋했는지 확인하세요.',
 
     // Mask command
@@ -164,6 +165,9 @@ const translations: Record<string, Record<string, string>> = {
     restore_restore_failed: '{file} 파일 복원 실패: {msg}',
     restore_added_file: '✔ 추가됨: {file}',
     restore_add_failed: '{file} 파일 추가 실패: {msg}',
+    restore_added_exists: '{file}: 원본 저장소에 이미 있는 파일이라 덮어쓰지 않습니다(마스킹 제외 대상). 필요하면 직접 병합하세요.',
+    restore_symlink_skipped: '{file}: 마스킹 사본 안의 심볼릭 링크는 따라가지 않고 적용하지 않습니다 (외부 파일 유출 방지).',
+    restore_cleanup_skipped_failures: '{count}개 파일이 적용되지 않아(오류 또는 충돌) 마스킹 디렉터리와 맵을 보존합니다: {dir}. 수동 병합·문제 해결 후 restore를 다시 실행하세요.',
     restore_prompt_delete: '마스킹된 환경에서 "{file}" 파일이 삭제되었습니다. 원본 프로젝트에서도 삭제하시겠습니까?',
     restore_deleted_file: '✔ 삭제됨: {file}',
     restore_delete_failed: '{file} 파일 삭제 실패: {msg}',
@@ -182,6 +186,7 @@ const translations: Record<string, Record<string, string>> = {
     protect_plan_autofix: '계획: 소스 코드에 Auto-fix를 적용합니다...',
     protect_apply_autofix: '소스 코드에 Auto-fix를 적용하는 중...',
     protect_metadata_saved: '롤백 메타데이터가 .blinder_protect.json에 저장되었습니다',
+    protect_metadata_unreadable: '기존 .blinder_protect.json을 읽을 수 없어 중단합니다(소스 미변경). 파일을 확인하거나 rollback 후 다시 실행하세요: {msg}',
     protect_no_selection: '마이그레이션할 시크릿이 선택되지 않았습니다.',
     protect_prompt_migrate: '{label} {file}:{line} 에서 시크릿 "{secret}" 발견. {env} 변수로 마이그레이션할까요?',
     protect_auto_migrating: '{label} 자동 마이그레이션 중: "{secret}" ({file}:{line})',
@@ -201,6 +206,7 @@ const translations: Record<string, Record<string, string>> = {
 
     // Add Platform command
     add_platform_header: 'Blinder - 플랫폼 플러그인 추가',
+    add_platform_source_only: 'add_platform은 Blinder 소스 체크아웃에서만 실행할 수 있습니다(설치본 불가). 저장소를 clone한 뒤 `npm run add-platform`을 사용하세요.',
     add_platform_start: '새로운 플랫폼 플러그인을 생성합니다.\n',
     add_platform_prompt_id: 'Platform ID (소문자, 영문. 예: ruby, django):',
     add_platform_err_id_req: 'ID는 필수입니다.',
@@ -239,6 +245,7 @@ const translations: Record<string, Record<string, string>> = {
     flutter_ide_applied: 'Flutter .env 자동화가 IDE 설정에 적용되었습니다.',
     flutter_cli_wrapper_gen: 'Flutter CLI 래퍼가 생성되었습니다: f.sh',
     flutter_cli_wrapper_failed: 'f.sh 래퍼 생성에 실패했습니다.',
+    flutter_wrapper_exists: '{path}는 Blinder가 만든 파일이 아니라 덮어쓰지 않습니다. 직접 `--dart-define-from-file=.env`를 추가하세요.',
     flutter_manual_tip: '수동 팁: 터미널에서 .env가 로드되도록 하려면 "./f.sh run"을 사용하세요.',
 
     // Android Bridge
@@ -294,6 +301,7 @@ const translations: Record<string, Record<string, string>> = {
 
     // Masking
     masking_file_failed: '{file} 마스킹 처리 실패: {msg}',
+    mask_symlink_skipped: '심볼릭 링크는 복사하지 않습니다: {file}',
 
     // Regex Guard
     regex_guard_rejected: '사용자 패턴 {i} ({name}) 거부됨: {reason}',
@@ -334,6 +342,7 @@ const translations: Record<string, Record<string, string>> = {
     detected_platforms: 'Detected platforms:',
     scanning_secrets: 'Scanning for secrets...',
     scan_complete: 'Scan complete. Found {count} potential secrets.',
+    scan_examples_hidden: '--exclude-examples: {count} test/example-looking match(es) left out of the report and --ci gating.',
     no_secrets: 'No secrets found!',
     header_results: 'Scan Results',
     tips: '💡 TIP: Use a ".blinderSettings" file in your project root to ignore specific folders.',
@@ -376,7 +385,7 @@ const translations: Record<string, Record<string, string>> = {
 
     // Build / commit warnings
     caution_build_modify: '⚠️  CAUTION: Build Configuration Modification',
-    caution_build_detail: '   This tool may modify your project\'s core build files (build.gradle, .pbxproj, etc.) when performing auto-fixes or environment bridging.',
+    caution_build_detail: '   This tool may modify your project\'s core build files (build.gradle, Podfile, Info.plist, etc.) when performing auto-fixes or environment bridging (on iOS the Podfile hook updates .pbxproj at pod install).',
     caution_commit_first: '   Please ensure you have committed all changes to Git before proceeding.',
 
     // Mask command
@@ -465,6 +474,9 @@ const translations: Record<string, Record<string, string>> = {
     restore_restore_failed: 'Failed to restore file {file}: {msg}',
     restore_added_file: '✔ Added: {file}',
     restore_add_failed: 'Failed to add file {file}: {msg}',
+    restore_added_exists: '{file}: already exists in the repo (excluded from the masked copy) — not overwritten. Merge it manually if needed.',
+    restore_symlink_skipped: '{file}: symlink inside the masked copy — not followed, not applied (prevents leaking its target).',
+    restore_cleanup_skipped_failures: '{count} file(s) were not applied (error or conflict) — keeping the masked directory and map: {dir}. Merge manually / fix the issue, then run restore again.',
     restore_prompt_delete: 'File "{file}" was deleted in the masked environment. Delete from original project?',
     restore_deleted_file: '✔ Deleted: {file}',
     restore_delete_failed: 'Failed to delete file {file}: {msg}',
@@ -483,6 +495,7 @@ const translations: Record<string, Record<string, string>> = {
     protect_plan_autofix: 'Plan: Applying Auto-fix to source code...',
     protect_apply_autofix: 'Applying Auto-fix to source code...',
     protect_metadata_saved: 'Rollback metadata saved to .blinder_protect.json',
+    protect_metadata_unreadable: 'Existing .blinder_protect.json is unreadable — aborting with sources untouched. Fix the file or roll back first: {msg}',
     protect_no_selection: 'No secrets selected for migration.',
     protect_prompt_migrate: '{label} Found secret "{secret}" in {file}:{line}. Migrate to {env}?',
     protect_auto_migrating: '{label} Automatically migrating "{secret}" from {file}:{line}',
@@ -502,6 +515,7 @@ const translations: Record<string, Record<string, string>> = {
 
     // Add Platform command
     add_platform_header: 'Blinder - Add Platform Plugin',
+    add_platform_source_only: 'add_platform only works from a Blinder source checkout, not an installed build. Clone the repo and use `npm run add-platform`.',
     add_platform_start: 'Creating a new platform plugin.\n',
     add_platform_prompt_id: 'Platform ID (lowercase, alphanumeric. e.g.: ruby, django):',
     add_platform_err_id_req: 'ID is required.',
@@ -540,6 +554,7 @@ const translations: Record<string, Record<string, string>> = {
     flutter_ide_applied: 'Flutter .env automation applied to IDE configurations.',
     flutter_cli_wrapper_gen: 'Flutter CLI wrapper generated: f.sh',
     flutter_cli_wrapper_failed: 'Failed to create f.sh wrapper.',
+    flutter_wrapper_exists: '{path} was not created by Blinder — not overwritten. Add `--dart-define-from-file=.env` yourself.',
     flutter_manual_tip: 'Manual Tip: Use "./f.sh run" to ensure .env is loaded in terminal.',
 
     // Android Bridge
@@ -595,6 +610,7 @@ const translations: Record<string, Record<string, string>> = {
 
     // Masking
     masking_file_failed: 'Failed to process file {file} for masking: {msg}',
+    mask_symlink_skipped: 'Symlink not copied: {file}',
 
     // Regex Guard
     regex_guard_rejected: 'customPatterns[{i}] ({name}) rejected: {reason}',

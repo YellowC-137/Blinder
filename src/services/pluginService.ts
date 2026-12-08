@@ -47,7 +47,8 @@ export function generatePluginFile(sourceRoot: string, config: PluginConfig): st
   else autoFixBody = `return \`process.env.\${envVarName}\`;`;
 
   // Escape user-provided strings for safe template interpolation
-  const esc = (s: string): string => String(s).replace(/[`$\\]/g, '\\$&');
+  // Values land in both '…' literals and comments — escape quote too.
+  const esc = (s: string): string => String(s).replace(/[`$\\']/g, '\\$&');
 
   const pluginContent = `import fs from 'fs';
 import path from 'path';
@@ -82,9 +83,9 @@ export default definePlatform({
  */
 export function registerPlugin(sourceRoot: string, config: PluginConfig): boolean {
   const { id, category } = config;
-  // TS 소스 레지스트리 우선, (컴파일 산출물에서 실행된 경우) JS fallback
-  let indexPath = path.join(sourceRoot, 'platforms', 'index.ts');
-  if (!fs.existsSync(indexPath)) indexPath = path.join(sourceRoot, 'platforms', 'index.js');
+  // TS 소스 레지스트리만 — 컴파일 산출물(index.js)에 존재하지 않는 .js
+  // import 를 추가하면 이후 모든 명령이 ERR_MODULE_NOT_FOUND 로 깨진다.
+  const indexPath = path.join(sourceRoot, 'platforms', 'index.ts');
   if (!fs.existsSync(indexPath)) return false;
 
   let indexContent = fs.readFileSync(indexPath, 'utf8');
